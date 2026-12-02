@@ -1059,6 +1059,7 @@ export function solveCubeFacelets(facelets: string) {
       const sol = bestLen <= 21 ? null : solveCubeTwoPhase(c, budget, stats);
       remainingBudget -= stats.nodes;
 
+      let viewSolLen = 100;
       if (sol) {
         let orig = sol;
         if (isInv) orig = invertMoves(sol);
@@ -1069,6 +1070,7 @@ export function solveCubeFacelets(facelets: string) {
           for (const m of merged) applyMove(testC, m);
           const solvedCheck = (getTwist(testC) === 0 && getFlip(testC) === 0 && getSlice(testC) === getSlice(new Cubie()) && getCornerPerm(testC) === 0 && getEdgePerm8(testC) === 0 && getSlicePerm(testC) === 0);
           if (solvedCheck) {
+            viewSolLen = merged.length;
             if (merged.length < bestLen) {
               bestLen = merged.length;
               bestSolution = merged;
@@ -1080,6 +1082,7 @@ export function solveCubeFacelets(facelets: string) {
       views.push({
         rotIdx,
         isInv,
+        solLen: viewSolLen,
         cubie: c,
         flip0,
         twist0,
@@ -1094,7 +1097,7 @@ export function solveCubeFacelets(facelets: string) {
   // Improvement-descending Phase B: spend the whole budget on the single
   // most valuable target, bestLen-1, instead of proving every lower total
   // infeasible on the way up. Views ordered by phase-1 lower bound.
-  views.sort((a, b) => a.d1min - b.d1min);
+  views.sort((a, b) => (a.solLen - b.solLen) || (a.d1min - b.d1min));
   let improved = true;
   while (improved && remainingBudget > 0 && bestSolution) {
     improved = false;

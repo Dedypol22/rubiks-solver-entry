@@ -1024,9 +1024,9 @@ export function solveCubeFacelets(facelets: string) {
   initTables();
   let bestSolution: number[] | null = null;
   let bestLen = 100;
-  let remainingBudget = 15000000;
-  const phaseABudget = 1000000;
-  const phaseBBudget = 500000;
+  let remainingBudget = 8000000;
+  const phaseABudget = 800000;
+  const phaseBBudget = 400000;
 
   const views: any[] = [];
 

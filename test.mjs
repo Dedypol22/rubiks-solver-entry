@@ -103,7 +103,7 @@ for (let i = 0; i < 60; i++) {
 }
 
 console.log('Running solveCubeFacelets on 60 scrambles...');
-const startTime = Date.now();
+const startTime = Math.round(Number(process.hrtime.bigint()) / 1e6);
 const moveCounts = [];
 
 for (let i = 0; i < 60; i++) {
@@ -121,7 +121,7 @@ for (let i = 0; i < 60; i++) {
   moveCounts.push(solMoves.length);
 }
 
-const duration = Date.now() - startTime;
+const duration = Math.round(Number(process.hrtime.bigint()) / 1e6) - startTime;
 moveCounts.sort((a, b) => a - b);
 const min = moveCounts[0];
 const max = moveCounts[moveCounts.length - 1];

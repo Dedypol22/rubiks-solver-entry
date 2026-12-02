@@ -1,3 +1,7 @@
+[![make.fun · rubiks-cube-solver-01-run-20261129](https://make.fun/badge/rubiks-cube-solver-01-run-20261129.svg)](https://make.fun/bounty/rubiks-cube-solver-01-run-20261129)
+![rank](https://make.fun/badge/rubiks-cube-solver-01-run-20261129/Dedypol22/rubiks-solver-entry/rank.svg)
+![reward](https://make.fun/badge/rubiks-cube-solver-01-run-20261129/Dedypol22/rubiks-solver-entry/reward.svg)
+
 # Rubik's Cube Solver - Kociemba Two-Phase Near-Optimal Multi-View
 
 A high-performance Rubik's Cube solver implementing Herbert Kociemba's two-phase algorithm with multi-view search for near-optimal solutions.

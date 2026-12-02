@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { SOLVED, faceletPerms, applyFaceletPerm, faceletsToCubie, applyMove, getTwist, getFlip, getCornerPerm, getEdgePerm8, solveCubeFacelets } from './main.ts';
+import { Cube as OracleCube } from '../rubiks-cube-solver-01-run-20261129-kit/baselines/two-phase/cube.mjs';
 
 const FACES = 'URFDLB';
 const movesMap = {'U':0,'U2':1,"U'":2,'R':3,'R2':4,"R'":5,'F':6,'F2':7,"F'":8,'D':9,'D2':10,"D'":11,'L':12,'L2':13,"L'":14,'B':15,'B2':16,"B'":17};
@@ -13,6 +14,17 @@ function parseMoves(str) {
     return val;
   });
 }
+
+// Check 18 moves vs Oracle (Cube kit)
+console.log('Checking 18 moves vs Oracle...');
+for (let m = 0; m < 18; m++) {
+  const modelRes = applyFaceletPerm(SOLVED, faceletPerms[m]);
+  const oracleRes = new OracleCube().turn(m).toFacelets();
+  if (modelRes !== oracleRes) {
+    throw new Error(`Move ${m} (${['U','U2',"U'",'R','R2',"R'",'F','F2',"F'",'D','D2',"D'",'L','L2',"L'",'B','B2',"B'"][m]}) mismatch vs oracle!\nModel:  ${modelRes}\nOracle: ${oracleRes}`);
+  }
+}
+console.log('  PASS: 18/18 moves match oracle perfectly.\n');
 
 // (b) Check identities: each face ^4, (R U R' U')^6
 console.log('Checking identities...');

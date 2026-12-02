@@ -586,6 +586,12 @@ export function initTables() {
     return twistTable[twist * 18 + m] * 495 + ((frtobrTable[frtobr * 18 + m] / 24) | 0);
   }, solvedTwistSlice);
 
+  const twistFlipTable = pruningTable(2187 * 2048, allMoves, (i, m) => {
+    const flip = i % 2048;
+    const twist = (i / 2048) | 0;
+    return twistTable[twist * 18 + m] * 2048 + flipTable[flip * 18 + m];
+  }, 0);
+
   const cornerSliceTable = pruningTable(40320 * 24, moves2, (i, m) => {
     const slicePerm = i % 24;
     const corner = (i / 24) | 0;
@@ -607,6 +613,7 @@ export function initTables() {
     slicePerm: slicePermTable,
     flipSlice: flipSliceTable,
     twistSlice: twistSliceTable,
+    twistFlip: twistFlipTable,
     cornerSlice: cornerSliceTable,
     edgeSlice: edgeSliceTable,
     moves2: moves2,
@@ -640,7 +647,7 @@ export function solveCubeTwoPhase(cubie: Cubie, maxNodes = 1000000, stats?: { no
   const twist0 = getTwist(cubie);
   const frtobr0 = getFRtoBR(cubie);
 
-  const dist1 = (flip: number, twist: number, frtobr: number) => Math.max(T.flipSlice[flip * 495 + ((frtobr / 24) | 0)], T.twistSlice[twist * 495 + ((frtobr / 24) | 0)]);
+  const dist1 = (flip: number, twist: number, frtobr: number) => Math.max(T.flipSlice[flip * 495 + ((frtobr / 24) | 0)], T.twistSlice[twist * 495 + ((frtobr / 24) | 0)], T.twistFlip[twist * 2048 + flip]);
   const dist2 = (corner: number, edge: number, slicePerm: number) => Math.max(T.cornerSlice[corner * 24 + slicePerm], T.edgeSlice[edge * 24 + slicePerm]);
   // Memo key includes lastFace: its move restriction makes a failure proof
   // under one lastFace invalid under another.
@@ -763,7 +770,7 @@ export function solveCubeTwoPhase(cubie: Cubie, maxNodes = 1000000, stats?: { no
 
 function searchViewBounded(v: any, targetT: number, maxNodes: number, stats: { nodes: number }) {
   const { flip0, twist0, frtobr0, cubie } = v;
-  const dist1 = (flip: number, twist: number, frtobr: number) => Math.max(T.flipSlice[flip * 495 + ((frtobr / 24) | 0)], T.twistSlice[twist * 495 + ((frtobr / 24) | 0)]);
+  const dist1 = (flip: number, twist: number, frtobr: number) => Math.max(T.flipSlice[flip * 495 + ((frtobr / 24) | 0)], T.twistSlice[twist * 495 + ((frtobr / 24) | 0)], T.twistFlip[twist * 2048 + flip]);
   const dist2 = (corner: number, edge: number, slicePerm: number) => Math.max(T.cornerSlice[corner * 24 + slicePerm], T.edgeSlice[edge * 24 + slicePerm]);
   // The memo key must include lastFace: the move restriction it imposes
   // makes a failure proof under one lastFace invalid under another.

@@ -642,7 +642,9 @@ export function solveCubeTwoPhase(cubie: Cubie, maxNodes = 1000000, stats?: { no
 
   const dist1 = (flip: number, twist: number, frtobr: number) => Math.max(T.flipSlice[flip * 495 + ((frtobr / 24) | 0)], T.twistSlice[twist * 495 + ((frtobr / 24) | 0)]);
   const dist2 = (corner: number, edge: number, slicePerm: number) => Math.max(T.cornerSlice[corner * 24 + slicePerm], T.edgeSlice[edge * 24 + slicePerm]);
-  const memoKey = (corner: number, edge: number, slicePerm: number) => corner * 967680 + edge * 24 + slicePerm;
+  // Memo key includes lastFace: its move restriction makes a failure proof
+  // under one lastFace invalid under another.
+  const memoKey = (corner: number, edge: number, slicePerm: number, lastFace: number) => (corner * 967680 + edge * 24 + slicePerm) * 7 + lastFace;
 
   const path = new Int8Array(64);
   let bestSolution: number[] | null = null;
@@ -655,7 +657,7 @@ export function solveCubeTwoPhase(cubie: Cubie, maxNodes = 1000000, stats?: { no
       stop = true;
       return false;
     }
-    const key = memoKey(corner, edge, slicePerm);
+    const key = memoKey(corner, edge, slicePerm, lastFace);
     const memoVal = phase2Memo.get(key);
     if (memoVal !== undefined && memoVal > togo) return false;
 
@@ -672,7 +674,9 @@ export function solveCubeTwoPhase(cubie: Cubie, maxNodes = 1000000, stats?: { no
       path[depth] = m;
       const nf = (m / 3) | 0;
       if (phase2(depth + 1, togo - 1, T.cornerPerm[corner * 18 + m], T.edgePerm8[edge * 18 + m], T.slicePerm[slicePerm * 18 + m], nf)) {
-        if (phase2Memo.size < 2000000) phase2Memo.set(key, togo);
+        // No memo store on success: the memo holds proven LOWER bounds only.
+        // Storing the current budget here would prune states whose true
+        // distance is smaller, falsely proving infeasibility.
         return true;
       }
       if (stop) return false;
@@ -761,7 +765,9 @@ function searchViewBounded(v: any, targetT: number, maxNodes: number, stats: { n
   const { flip0, twist0, frtobr0, cubie } = v;
   const dist1 = (flip: number, twist: number, frtobr: number) => Math.max(T.flipSlice[flip * 495 + ((frtobr / 24) | 0)], T.twistSlice[twist * 495 + ((frtobr / 24) | 0)]);
   const dist2 = (corner: number, edge: number, slicePerm: number) => Math.max(T.cornerSlice[corner * 24 + slicePerm], T.edgeSlice[edge * 24 + slicePerm]);
-  const memoKey = (corner: number, edge: number, slicePerm: number) => corner * 967680 + edge * 24 + slicePerm;
+  // The memo key must include lastFace: the move restriction it imposes
+  // makes a failure proof under one lastFace invalid under another.
+  const memoKey = (corner: number, edge: number, slicePerm: number, lastFace: number) => (corner * 967680 + edge * 24 + slicePerm) * 7 + lastFace;
 
   const path = new Int8Array(64);
   let solution: number[] | null = null;
@@ -774,7 +780,7 @@ function searchViewBounded(v: any, targetT: number, maxNodes: number, stats: { n
       stop = true;
       return false;
     }
-    const key = memoKey(corner, edge, slicePerm);
+    const key = memoKey(corner, edge, slicePerm, lastFace);
     const memoVal = phase2Memo.get(key);
     if (memoVal !== undefined && memoVal > togo) return false;
 
@@ -791,7 +797,7 @@ function searchViewBounded(v: any, targetT: number, maxNodes: number, stats: { n
       path[depth] = m;
       const nf = (m / 3) | 0;
       if (phase2(depth + 1, togo - 1, T.cornerPerm[corner * 18 + m], T.edgePerm8[edge * 18 + m], T.slicePerm[slicePerm * 18 + m], nf)) {
-        if (phase2Memo.size < 2000000) phase2Memo.set(key, togo);
+        // No memo store on success: the memo holds proven LOWER bounds only.
         return true;
       }
       if (stop) return false;
@@ -1024,9 +1030,9 @@ export function solveCubeFacelets(facelets: string) {
   initTables();
   let bestSolution: number[] | null = null;
   let bestLen = 100;
-  let remainingBudget = 8000000;
+  let remainingBudget = 9500000;
   const phaseABudget = 800000;
-  const phaseBBudget = 400000;
+  const phaseBBudget = 2500000;
 
   const views: any[] = [];
 
@@ -1045,7 +1051,9 @@ export function solveCubeFacelets(facelets: string) {
       const d1min = Math.max(T.flipSlice[flip0 * 495 + ((frtobr0 / 24) | 0)], T.twistSlice[twist0 * 495 + ((frtobr0 / 24) | 0)]);
 
       const stats = { nodes: 0 };
-      const sol = solveCubeTwoPhase(c, budget, stats);
+      // Once Phase A holds a decent solution, stop spending on more Phase A
+      // views and leave the budget to Phase B improvement.
+      const sol = bestLen <= 21 ? null : solveCubeTwoPhase(c, budget, stats);
       remainingBudget -= stats.nodes;
 
       if (sol) {
@@ -1080,11 +1088,14 @@ export function solveCubeFacelets(facelets: string) {
   }
 
   // Phase B T-ascending interleaved across 12 views
-  let lowerBoundGlobal = 14;
-  for (const v of views) lowerBoundGlobal = Math.max(lowerBoundGlobal, v.d1min);
-
-  for (let targetT = lowerBoundGlobal; targetT < bestLen && remainingBudget > 0; targetT++) {
-    let foundNew = false;
+  // Improvement-descending Phase B: spend the whole budget on the single
+  // most valuable target, bestLen-1, instead of proving every lower total
+  // infeasible on the way up. Views ordered by phase-1 lower bound.
+  views.sort((a, b) => a.d1min - b.d1min);
+  let improved = true;
+  while (improved && remainingBudget > 0 && bestSolution) {
+    improved = false;
+    const targetT = bestLen - 1;
     for (const v of views) {
       if (targetT < v.provenLB || remainingBudget <= 0) continue;
       const budget = Math.min(phaseBBudget, remainingBudget);
@@ -1104,18 +1115,14 @@ export function solveCubeFacelets(facelets: string) {
           if (solvedCheck && merged.length < bestLen) {
             bestLen = merged.length;
             bestSolution = merged;
-            foundNew = true;
+            improved = true;
+            break;
           }
         }
       } else if (!res.stopped) {
         v.provenLB = targetT + 1;
       }
-      if (bestLen <= targetT) {
-        foundNew = true;
-        break;
-      }
     }
-    if (foundNew && bestLen <= targetT) break;
   }
 
   // Ultimate fallback (Point 4): plain two-phase identity view with large budget

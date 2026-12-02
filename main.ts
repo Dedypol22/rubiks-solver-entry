@@ -634,7 +634,7 @@ function getNextMoves(lastFace: number, isPhase2: boolean) {
   return out;
 }
 
-export function solveCubeTwoPhase(cubie: Cubie, maxNodes = 1000000) {
+export function solveCubeTwoPhase(cubie: Cubie, maxNodes = 1000000, stats?: { nodes: number }) {
   initTables();
   const flip0 = getFlip(cubie);
   const twist0 = getTwist(cubie);
@@ -733,17 +733,22 @@ export function solveCubeTwoPhase(cubie: Cubie, maxNodes = 1000000) {
         const lastFace = leaf.depth === 0 ? 6 : ((path[leaf.depth - 1] / 3) | 0);
         if (phase2(leaf.depth, d2, leaf.corner, leaf.edge, leaf.slicePerm, lastFace)) {
           bestSolution = Array.from(path.subarray(0, leaf.depth + d2));
+          if (stats) stats.nodes = nodes;
           return bestSolution;
         }
-        if (stop) return bestSolution;
+        if (stop) {
+          if (stats) stats.nodes = nodes;
+          return bestSolution;
+        }
       }
     }
   }
 
+  if (stats) stats.nodes = nodes;
   return bestSolution;
 }
 
-export function solveCubeTwoPhasePhaseB(cubie: Cubie, currentBestLen: number, maxNodes = 5000000) {
+export function solveCubeTwoPhasePhaseB(cubie: Cubie, currentBestLen: number, maxNodes = 5000000, stats?: { nodes: number }) {
   initTables();
   const flip0 = getFlip(cubie);
   const twist0 = getTwist(cubie);
@@ -859,6 +864,7 @@ export function solveCubeTwoPhasePhaseB(cubie: Cubie, currentBestLen: number, ma
     }
   }
 
+  if (stats) stats.nodes = nodes;
   return bestSolution;
 }
 
@@ -998,83 +1004,86 @@ const moveName = (m: number) => FACES[(m / 3) | 0] + ['', '2', "'"][m % 3];
 export function solveCubeFacelets(facelets: string) {
   let bestSolution: number[] | null = null;
   let bestLen = 100;
-  let bestRotIdx = 0;
-  let bestIsInv = false;
-  const phaseABudget = 2000000;
+  let remainingBudget = 40000000;
+  const phaseABudget = 6000000;
+  const phaseBBudget = 6000000;
+
+  const viewResults: Array<{ rotIdx: number, isInv: boolean, len: number }> = [];
 
   for (let rotIdx = 0; rotIdx < 6; rotIdx++) {
-    const norm = normalizeView(facelets, rotIdx);
-    const c = faceletsToCubie(norm);
-    if (!c) continue;
+    for (const isInv of [false, true]) {
+      if (remainingBudget <= 0) break;
+      const budget = Math.min(phaseABudget, remainingBudget);
+      const norm = normalizeView(facelets, rotIdx);
+      let c = faceletsToCubie(norm);
+      if (!c) continue;
+      if (isInv) c = invertCubie(c);
 
-    const sol1 = solveCubeTwoPhase(c, phaseABudget);
-    if (sol1) {
-      const orig = sol1.map(m => conjugateMove(m, rotIdx, false));
-      const merged = mergeMoves(orig);
-      const testC = faceletsToCubie(facelets);
-      if (testC) {
-        for (const m of merged) applyMove(testC, m);
-        const solvedCheck = (getTwist(testC) === 0 && getFlip(testC) === 0 && getSlice(testC) === getSlice(new Cubie()) && getCornerPerm(testC) === 0 && getEdgePerm8(testC) === 0 && getSlicePerm(testC) === 0);
-        if (solvedCheck && merged.length < bestLen) {
-          bestLen = merged.length;
-          bestSolution = merged;
-          bestRotIdx = rotIdx;
-          bestIsInv = false;
-        }
-      }
-    }
+      const stats = { nodes: 0 };
+      const sol = solveCubeTwoPhase(c, budget, stats);
+      remainingBudget -= stats.nodes;
 
-    const invC = invertCubie(c);
-    const sol2 = solveCubeTwoPhase(invC, phaseABudget);
-    if (sol2) {
-      const invSol = invertMoves(sol2);
-      const orig = invSol.map(m => conjugateMove(m, rotIdx, false));
-      const merged = mergeMoves(orig);
-      const testC = faceletsToCubie(facelets);
-      if (testC) {
-        for (const m of merged) applyMove(testC, m);
-        const solvedCheck = (getTwist(testC) === 0 && getFlip(testC) === 0 && getSlice(testC) === getSlice(new Cubie()) && getCornerPerm(testC) === 0 && getEdgePerm8(testC) === 0 && getSlicePerm(testC) === 0);
-        if (solvedCheck && merged.length < bestLen) {
-          bestLen = merged.length;
-          bestSolution = merged;
-          bestRotIdx = rotIdx;
-          bestIsInv = true;
-        }
-      }
-    }
-  }
-
-  // Phase B optimization on the best view if bestLen > 16
-  if (bestSolution && bestLen > 16) {
-    const norm = normalizeView(facelets, bestRotIdx);
-    let c = faceletsToCubie(norm);
-    if (c) {
-      if (bestIsInv) c = invertCubie(c);
-      const phaseBBudget = 3000000;
-      const solB = solveCubeTwoPhasePhaseB(c, bestLen, phaseBBudget);
-      if (solB) {
-        let orig = solB;
-        if (bestIsInv) orig = invertMoves(solB);
-        const mapped = orig.map(m => conjugateMove(m, bestRotIdx, false));
+      if (sol) {
+        let orig = sol;
+        if (isInv) orig = invertMoves(sol);
+        const mapped = orig.map(m => conjugateMove(m, rotIdx, false));
         const merged = mergeMoves(mapped);
         const testC = faceletsToCubie(facelets);
         if (testC) {
           for (const m of merged) applyMove(testC, m);
           const solvedCheck = (getTwist(testC) === 0 && getFlip(testC) === 0 && getSlice(testC) === getSlice(new Cubie()) && getCornerPerm(testC) === 0 && getEdgePerm8(testC) === 0 && getSlicePerm(testC) === 0);
-          if (solvedCheck && merged.length < bestLen) {
-            bestLen = merged.length;
-            bestSolution = merged;
+          if (solvedCheck) {
+            viewResults.push({ rotIdx, isInv, len: merged.length });
+            if (merged.length < bestLen) {
+              bestLen = merged.length;
+              bestSolution = merged;
+            }
           }
         }
       }
     }
   }
 
+  // Sort views by Phase A solution length shortest first
+  viewResults.sort((a, b) => a.len - b.len);
+
+  // Phase B on all views in sorted order
+  for (const vr of viewResults) {
+    if (remainingBudget <= 0 || bestLen <= 16) break;
+    const budget = Math.min(phaseBBudget, remainingBudget);
+    const norm = normalizeView(facelets, vr.rotIdx);
+    let c = faceletsToCubie(norm);
+    if (!c) continue;
+    if (vr.isInv) c = invertCubie(c);
+
+    const stats = { nodes: 0 };
+    const solB = solveCubeTwoPhasePhaseB(c, bestLen, budget, stats);
+    remainingBudget -= stats.nodes;
+
+    if (solB) {
+      let orig = solB;
+      if (vr.isInv) orig = invertMoves(solB);
+      const mapped = orig.map(m => conjugateMove(m, vr.rotIdx, false));
+      const merged = mergeMoves(mapped);
+      const testC = faceletsToCubie(facelets);
+      if (testC) {
+        for (const m of merged) applyMove(testC, m);
+        const solvedCheck = (getTwist(testC) === 0 && getFlip(testC) === 0 && getSlice(testC) === getSlice(new Cubie()) && getCornerPerm(testC) === 0 && getEdgePerm8(testC) === 0 && getSlicePerm(testC) === 0);
+        if (solvedCheck && merged.length < bestLen) {
+          bestLen = merged.length;
+          bestSolution = merged;
+        }
+      }
+    }
+  }
+
   // Ultimate fallback (Point 4): plain two-phase identity view with large budget (50 million nodes)
-  if (!bestSolution) {
+  if (!bestSolution && remainingBudget > 0) {
     const c = faceletsToCubie(facelets);
     if (c) {
-      const sol = solveCubeTwoPhase(c, 50000000);
+      const stats = { nodes: 0 };
+      const sol = solveCubeTwoPhase(c, Math.min(50000000, remainingBudget), stats);
+      remainingBudget -= stats.nodes;
       if (sol) {
         const merged = mergeMoves(sol);
         const testC = faceletsToCubie(facelets);

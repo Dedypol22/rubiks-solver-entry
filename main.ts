@@ -810,7 +810,10 @@ function searchViewBounded(v: any, targetT: number, maxNodes: number, stats: { n
 
   const cWork = cubie.clone();
 
-  function phase1Collect(depth: number, togo: number, flip: number, twist: number, frtobr: number, lastFace: number, g1Leaves: any[], c: Cubie) {
+  // Interleaved search: try phase 2 the moment a G1 leaf is reached instead
+  // of collecting every leaf first (leaf counts at depth 10-12 are huge and
+  // starved the phase-2 trials that actually find solutions).
+  function phase1Search(depth: number, togo: number, flip: number, twist: number, frtobr: number, lastFace: number, c: Cubie) {
     if (++nodes > maxNodes) {
       stop = true;
       return;
@@ -822,16 +825,16 @@ function searchViewBounded(v: any, targetT: number, maxNodes: number, stats: { n
         const corner = getCornerPerm(c);
         const edge = getEdgePerm8(c);
         const slicePerm = getSlicePerm(c);
-        const p2LB = dist2(corner, edge, slicePerm);
-        if (depth + p2LB <= targetT) {
-          g1Leaves.push({
-            depth,
-            corner,
-            edge,
-            slicePerm,
-            p2LB,
-            pathSlice: path.subarray(0, depth).slice()
-          });
+        const bound2 = targetT - depth;
+        const d2min = dist2(corner, edge, slicePerm);
+        if (d2min <= bound2) {
+          for (let d2 = d2min; d2 <= bound2; d2++) {
+            if (phase2(depth, d2, corner, edge, slicePerm, lastFace)) {
+              solution = Array.from(path.subarray(0, depth + d2));
+              return;
+            }
+            if (stop) return;
+          }
         }
       }
       return;
@@ -849,9 +852,9 @@ function searchViewBounded(v: any, targetT: number, maxNodes: number, stats: { n
       path[depth] = m;
       const nf = (m / 3) | 0;
       applyMove(c, m);
-      phase1Collect(depth + 1, togo - 1, T.flip[flip * 18 + m], T.twist[twist * 18 + m], T.FRtoBR[frtobr * 18 + m], nf, g1Leaves, c);
+      phase1Search(depth + 1, togo - 1, T.flip[flip * 18 + m], T.twist[twist * 18 + m], T.FRtoBR[frtobr * 18 + m], nf, c);
       applyMove(c, invMove(m));
-      if (stop) return;
+      if (stop || solution) return;
     }
   }
 
@@ -860,26 +863,7 @@ function searchViewBounded(v: any, targetT: number, maxNodes: number, stats: { n
   const maxD1 = Math.min(12, targetT);
 
   for (let d1 = minD1; d1 <= maxD1 && !solution && !stop; d1++) {
-    const g1Leaves: any[] = [];
-    phase1Collect(0, d1, flip0, twist0, frtobr0, 6, g1Leaves, cWork);
-    if (stop) break;
-    g1Leaves.sort((a, b) => (a.depth + a.p2LB) - (b.depth + b.p2LB));
-    for (const leaf of g1Leaves) {
-      if (stop) break;
-      path.set(leaf.pathSlice, 0);
-      const bound2 = targetT - leaf.depth;
-      const d2min = dist2(leaf.corner, leaf.edge, leaf.slicePerm);
-      if (d2min > bound2) continue;
-      const lastFace = leaf.depth === 0 ? 6 : ((path[leaf.depth - 1] / 3) | 0);
-      for (let d2 = d2min; d2 <= bound2; d2++) {
-        if (phase2(leaf.depth, d2, leaf.corner, leaf.edge, leaf.slicePerm, lastFace)) {
-          solution = Array.from(path.subarray(0, leaf.depth + d2));
-          break;
-        }
-        if (stop) break;
-      }
-      if (solution) break;
-    }
+    phase1Search(0, d1, flip0, twist0, frtobr0, 6, cWork);
   }
 
   stats.nodes = nodes;
@@ -908,49 +892,61 @@ const faceNormalsArr = [[0,1,0], [1,0,0], [0,0,1], [0,-1,0], [-1,0,0], [0,0,-1]]
 const faceTangentUArr = [[1,0,0], [0,0,-1], [1,0,0], [1,0,0], [0,0,1], [-1,0,0]];
 const faceTangentVArr = [[0,0,1], [0,1,0], [0,1,0], [0,0,-1], [0,1,0], [0,1,0]];
 
+// Rotation perms derived from the cubie tables: every facelet gets a 3D
+// position (from its corner/edge) and its face normal; a rotation sends
+// (pos, normal) to (R*pos, R*normal), and perm[i] is the facelet index
+// holding that pair. Face mapping for moves comes from the same matrices.
+const CORNER_POS = [[1,1,1],[-1,1,1],[-1,1,-1],[1,1,-1],[1,-1,1],[-1,-1,1],[-1,-1,-1],[1,-1,-1]];
+const EDGE_POS = [[1,1,0],[0,1,1],[-1,1,0],[0,1,-1],[1,-1,0],[0,-1,1],[-1,-1,0],[0,-1,-1],[1,0,1],[-1,0,1],[-1,0,-1],[1,0,-1]];
+const rotFaceletPos = new Array(54);
+const rotFaceletNormal = new Array(54);
+for (let f = 0; f < 6; f++) {
+  rotFaceletPos[9 * f + 4] = faceNormalsArr[f];
+  rotFaceletNormal[9 * f + 4] = faceNormalsArr[f];
+}
+for (let i = 0; i < 8; i++) for (const fi of CORNER_FACELET[i]) {
+  rotFaceletPos[fi] = CORNER_POS[i];
+  rotFaceletNormal[fi] = faceNormalsArr[(fi / 9) | 0];
+}
+for (let i = 0; i < 12; i++) for (const fi of EDGE_FACELET[i]) {
+  rotFaceletPos[fi] = EDGE_POS[i];
+  rotFaceletNormal[fi] = faceNormalsArr[(fi / 9) | 0];
+}
+const rotPosNormalKey = (p: number[], n: number[]) => p.join(',') + '|' + n.join(',');
+const rotFaceletByPosNormal = new Map<string, number>();
+for (let i = 0; i < 54; i++) rotFaceletByPosNormal.set(rotPosNormalKey(rotFaceletPos[i], rotFaceletNormal[i]), i);
+const rotApplyMat = (R: number[][], v: number[]) => [
+  R[0][0] * v[0] + R[0][1] * v[1] + R[0][2] * v[2],
+  R[1][0] * v[0] + R[1][1] * v[1] + R[1][2] * v[2],
+  R[2][0] * v[0] + R[2][1] * v[1] + R[2][2] * v[2],
+];
+const rotFaceByNormal = new Map<string, number>();
+for (let f = 0; f < 6; f++) rotFaceByNormal.set(faceNormalsArr[f].join(','), f);
+
 const FACELET_ROTATIONS = [];
+const ROT_FACE_FWD: number[][] = []; // original face -> rotated-frame face
+const ROT_FACE_BACK: number[][] = []; // rotated-frame face -> original face
 for (let rotIdx = 0; rotIdx < 6; rotIdx++) {
-  const rot = CUBE_ROTATIONS[rotIdx];
   const R = rotMatrices[rotIdx];
   const perm = new Array(54);
-  for (let i = 0; i < 54; i++) perm[i] = i;
-
-  for (let f = 0; f < 6; f++) {
-    const nf = rot[f];
-    for (let r = 0; r < 3; r++) {
-      for (let c = 0; c < 3; c++) {
-        const u = (c - 1) * (2/3);
-        const v = (r - 1) * (2/3);
-        const x = faceNormalsArr[f][0] + faceTangentUArr[f][0] * u + faceTangentVArr[f][0] * v;
-        const y = faceNormalsArr[f][1] + faceTangentUArr[f][1] * u + faceTangentVArr[f][1] * v;
-        const z = faceNormalsArr[f][2] + faceTangentUArr[f][2] * u + faceTangentVArr[f][2] * v;
-
-        const nx = R[0][0]*x + R[0][1]*y + R[0][2]*z;
-        const ny = R[1][0]*x + R[1][1]*y + R[1][2]*z;
-        const nz = R[2][0]*x + R[2][1]*y + R[2][2]*z;
-
-        const tu = faceTangentUArr[nf];
-        const tv = faceTangentVArr[nf];
-        const du = nx * tu[0] + ny * tu[1] + nz * tu[2];
-        const dv = nx * tv[0] + ny * tv[1] + nz * tv[2];
-        const nc = Math.round(du * 1.5 + 1);
-        const nr = Math.round(dv * 1.5 + 1);
-        if (nc >= 0 && nc < 3 && nr >= 0 && nr < 3) {
-          const oldIdx = f * 9 + r * 3 + c;
-          const newIdx = nf * 9 + nr * 3 + nc;
-          perm[newIdx] = oldIdx;
-        }
-      }
-    }
+  for (let i = 0; i < 54; i++) {
+    perm[i] = rotFaceletByPosNormal.get(rotPosNormalKey(rotApplyMat(R, rotFaceletPos[i]), rotApplyMat(R, rotFaceletNormal[i])));
   }
   FACELET_ROTATIONS.push(perm);
+  const fwd = new Array(6), back = new Array(6);
+  for (let f = 0; f < 6; f++) {
+    const nf = rotFaceByNormal.get(rotApplyMat(R, faceNormalsArr[f]).join(','))!;
+    fwd[f] = nf;
+    back[nf] = f;
+  }
+  ROT_FACE_FWD.push(fwd);
+  ROT_FACE_BACK.push(back);
 }
 
 function conjugateMove(moveIdx: number, rotIdx: number, forward = true) {
   const face = Math.floor(moveIdx / 3);
   const pow = moveIdx % 3;
-  const rot = CUBE_ROTATIONS[rotIdx];
-  const targetFace = forward ? rot[face] : rot.indexOf(face);
+  const targetFace = forward ? ROT_FACE_FWD[rotIdx][face] : ROT_FACE_BACK[rotIdx][face];
   return targetFace * 3 + pow;
 }
 
@@ -1030,7 +1026,7 @@ export function solveCubeFacelets(facelets: string) {
   initTables();
   let bestSolution: number[] | null = null;
   let bestLen = 100;
-  let remainingBudget = 9500000;
+  let remainingBudget = 8500000;
   const phaseABudget = 800000;
   const phaseBBudget = 2500000;
 

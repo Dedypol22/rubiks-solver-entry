@@ -1033,7 +1033,7 @@ export function solveCubeFacelets(facelets: string) {
   initTables();
   let bestSolution: number[] | null = null;
   let bestLen = 100;
-  let remainingBudget = 8500000;
+  let remainingBudget = 6500000;
   const phaseABudget = 800000;
   const phaseBBudget = 2500000;
 
